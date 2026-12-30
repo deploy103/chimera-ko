@@ -23,8 +23,8 @@ export type OverlayFn = (ctx: CanvasRenderingContext2D, r: FaceView, m: VoiceMod
 
 /** the tract's length and mouth opening, then the live pitch and lungs */
 export const tractInfo: InfoFn = (_m, f, tele) => {
-  const info = [`Tract ${f.length.toFixed(1)} cm`, `Mouth ${f.lipArea.toFixed(1)} cm²`];
-  if (tele) info.push(`F0 ${tele.t.f0.toFixed(1)} Hz`, `Lungs ${tele.t.pLung.toFixed(1)} cmH₂O`);
+  const info = [`성도 ${f.length.toFixed(1)} cm`, `입 ${f.lipArea.toFixed(1)} cm²`];
+  if (tele) info.push(`F0 ${tele.t.f0.toFixed(1)} Hz`, `폐 ${tele.t.pLung.toFixed(1)} cmH₂O`);
   return info;
 };
 
@@ -43,10 +43,10 @@ export function nearestVowel(m: VoiceModel, F1: number, F2: number): string {
 
 /** Play mode: the tongue as its nearest vowel, then jaw, lips and soft palate */
 export const articulatorSlots: SlotsFn = (m, a, f, formants) => [
-  formants.length >= 2 ? { label: "Tongue", value: nearestVowel(m, formants[0], formants[1]), color: V.green, ipa: true } : { label: "Tongue", value: "-", color: V.green },
-  { label: "Jaw", value: a.jaw.toFixed(1), unit: "cm", color: V.red },
-  { label: "Lips", value: a.lipAp.toFixed(1), unit: "cm", color: V.pink },
-  f.velumPort > 0.02 ? { label: "Soft palate", value: f.velumPort.toFixed(2), unit: "cm²", color: V.white } : { label: "Soft palate", value: "Shut", color: V.white },
+  formants.length >= 2 ? { label: "혀", value: nearestVowel(m, formants[0], formants[1]), color: V.green, ipa: true } : { label: "혀", value: "-", color: V.green },
+  { label: "턱", value: a.jaw.toFixed(1), unit: "cm", color: V.red },
+  { label: "입술", value: a.lipAp.toFixed(1), unit: "cm", color: V.pink },
+  f.velumPort > 0.02 ? { label: "연구개", value: f.velumPort.toFixed(2), unit: "cm²", color: V.white } : { label: "연구개", value: "닫힘", color: V.white },
 ];
 
 export function AnatomyView(props: { slots?: SlotsFn; info?: InfoFn; showFormants?: boolean; overlay?: OverlayFn }) {
@@ -250,7 +250,7 @@ export function AnatomyView(props: { slots?: SlotsFn; info?: InfoFn; showFormant
         onPointerUp={onUp}
         onPointerCancel={onUp}
         onDoubleClick={onDouble}
-        aria-label={interactive ? "Vocal tract cross-section. Drag the tongue, tongue tip, jaw, lips, soft palate or larynx handles." : "Vocal tract cross-section."}
+        aria-label={interactive ? "성도 단면. 혀, 혀끝, 턱, 입술, 연구개, 후두의 손잡이를 끌어 움직입니다." : "성도 단면."}
         role="img"
       />
     </div>

@@ -47,7 +47,7 @@ const engineStub = new Proxy(
   { get: (t, k) => (k in t ? t[k as string] : () => {}), set: (t, k, v) => ((t[k as string] = v), true) },
 );
 mock.module("../src/audio/AudioEngine.ts", () => ({ engine: engineStub }));
-const { useSing, singNoteOn, singNoteOff, playTune, stopSinging, tickSinging } = await import("../src/ui/singing.ts");
+const { useSing, singNoteOn, singNoteOff, playTune, stopSinging, tickSinging, TUNES } = await import("../src/ui/singing.ts");
 const gesturesOf = () => voice.score();
 /** breath the score is giving now (strength-weighted activation of breath gestures) */
 const breathNow = () => {
@@ -274,10 +274,11 @@ describe("Sing mode, live keys", () => {
       // a syllable to each note: the n-th note is sung while the n-th syllable is lit
       const beat = 60 / song.bpm;
       const n = Math.min(5, song.phrases[0].length - 1);
+      const sungBefore = [...Array(n).keys()].filter((i) => !song.held?.includes(i)).length;
       const start = song.phrases[0].slice(0, n).reduce((t, [, b]) => t + b * beat, 0.35);
       planned({ type: "planned", id: 1, t0: voice.clock - start - 0.01, end: 0 });
       tickSinging();
-      expect(sing().at).toBe(n % sing().syllables.length);
+      expect(sing().at).toBe(sungBefore % sing().syllables.length);
       stopSinging();
     }
     sing().setTune("joyful");
@@ -292,18 +293,48 @@ describe("Sing mode, live keys", () => {
     sing().setLyrics("Hello there");
   });
 
+  test("Arirang sings its own words as written: ornaments hold the syllable before them", async () => {
+    const { roll } = await import("../src/ui/singing.ts");
+    voice = new WasmVoice(FS);
+    useSing.getState().setTune("arirang");
+    expect(await playTune("arirang", { female: 1, child: 0 }, () => Promise.resolve())).toBe(true);
+    roll.notes = [];
+    planned({ type: "planned", id: 1, t0: 0, end: 0 });
+    // the score's bars (9/8), as letters: G major, D4 = 62
+    const at = { D: 62, E: 64, G: 67, A: 69, B: 71 } as Record<string, number>;
+    const bars = ["아D 리D ~E 랑D ~E", "아G 리G ~A 랑G ~A", "아B 라A ~B ~A 리G ~E", "요D", "아G 리G ~A 랑G ~A", "고B ~A 개G ~E 로D ~E", "넘G 어G ~A 간G", "다G"];
+    expect(roll.notes.map((n) => [n.text, n.midi])).toEqual(bars.flatMap((b) => b.split(" ").map((n) => [n[0], at[n[1]]])));
+    // every bar is as long as the others
+    const starts = bars.map((_, i) => roll.notes[bars.slice(0, i).reduce((k, b) => k + b.split(" ").length, 0)].t0);
+    for (let i = 2; i < starts.length; i++) expect(starts[i] - starts[i - 1]).toBeCloseTo(starts[1] - starts[0], 9);
+    stopSinging();
+  });
+
+  test("another language for Latin letters leaves the words alone: Arirang's, and the player's kept under it", () => {
+    const { lyrics } = TUNES.find((t) => t.id === "arirang")!;
+    const sing = useSing.getState;
+    sing().setTune("joyful");
+    sing().setLyrics("내가 쓴 가사");
+    sing().setTune("arirang");
+    const syllables = sing().syllables;
+    for (const lang of ["es", "tr", "fi", "en"] as const) {
+      sing().setLang(lang);
+      expect(sing().lyrics).toBe(lyrics!);
+      expect(sing().syllables).toEqual(syllables);
+    }
+    sing().setTune("joyful");
+    expect(sing().lyrics).toBe("내가 쓴 가사");
+    sing().setTune("dreamy");
+    sing().setLyrics("Hello there");
+  });
+
   test("Turkish lyrics: TR reads them and a tune sings them; a demo song is read as English, and the player's language comes back with a mood", async () => {
     const { TUNES } = await import("../src/song/tunes.ts");
-    const { DEFAULT_LYRICS } = await import("../src/ui/singing.ts");
     voice = new WasmVoice(FS);
     const sing = useSing.getState;
     sing().setTune("joyful");
-    sing().setLyrics(DEFAULT_LYRICS);
-    // the opening words give way to Turkish's, and Turkish letters are read
-    sing().setLang("tr");
-    expect(sing().lyrics).toBe("Merhaba, ben havadan yapılmış bir sesim.");
-    expect(sing().syllables.map((s) => s.text).slice(0, 5)).toEqual(["Mer", "ha", "ba", "ben", "ha"]);
     sing().setLyrics("çok güzel");
+    sing().setLang("tr");
     expect(sing().syllables.map((s) => s.text)).toEqual(["çok", "gü", "zel"]);
     expect(await playTune("joyful", MALE, () => Promise.resolve())).toBe(true);
     expect(sing().syllables.map((s) => s.text)).toEqual(["çok", "gü", "zel"]);
@@ -328,7 +359,7 @@ describe("Sing mode, live keys", () => {
     const byName = (n: string) => TUNES.find((t) => t.name === n)!;
     // each demo song's language is declared (a song added to the engine's catalog needs a line in
     // SONG_LANG), and every one the menu lists as a song has one
-    for (const t of TUNES.filter((t) => t.lyrics !== undefined)) expect(SONG_LANG[t.name], t.name).toBeDefined();
+    for (const t of TUNES.filter((t) => t.lyrics !== undefined && t.id !== "arirang")) expect(SONG_LANG[t.name], t.name).toBeDefined();
     expect(Object.keys(SONG_LANG).every((n) => DEMO_SONGS.some((d) => d.name === n))).toBe(true);
     expect([byName("送别"), byName("さくら さくら"), byName("Ночной ветер"), byName("Daisy Bell")].map((t) => t.lang)).toEqual(["zh", "ja", "ru", "en"]);
     // EN, TR and FI are what picking a song can set; the other scripts read themselves
@@ -336,14 +367,14 @@ describe("Sing mode, live keys", () => {
     // every tune once: the moods first, then the songs, each language's together under its heading
     expect(TUNE_MENU.map((e) => e.tune.id).sort()).toEqual(TUNES.map((t) => t.id).sort());
     const groups = TUNE_MENU.map((e) => e.group).filter((g, i, a) => a.indexOf(g) === i);
-    expect(groups[0]).toBe("Tunes, any words");
+    expect(groups[0]).toBe("아무 가사나 붙이는 곡");
     for (const g of groups) {
       const at = TUNE_MENU.map((e, i) => (e.group === g ? i : -1)).filter((i) => i >= 0);
       expect(at[at.length - 1] - at[0] + 1, g).toBe(at.length);
     }
-    expect(TUNE_MENU.filter((e) => e.group === "Tunes, any words").every((e) => e.tune.lang === undefined)).toBe(true);
-    expect(TUNE_MENU.find((e) => e.tune.name === "送别")!.group).toBe("Songs in Mandarin");
-    expect(TUNE_MENU.find((e) => e.tune.name === "Daisy Bell")!.group).toBe("Songs in English");
+    expect(TUNE_MENU.filter((e) => e.group === "아무 가사나 붙이는 곡").every((e) => e.tune.lang === undefined)).toBe(true);
+    expect(TUNE_MENU.find((e) => e.tune.name === "送别")!.group).toBe("중국어 노래");
+    expect(TUNE_MENU.find((e) => e.tune.name === "Daisy Bell")!.group).toBe("영어 노래");
     // under TR, a song in Han script brings its words and leaves TR lit (Speak's language too)
     sing().setTune("joyful");
     sing().setLyrics("çok güzel");
@@ -362,7 +393,8 @@ describe("Sing mode, live keys", () => {
     sing().setLyrics("Hello there");
   });
 
-  test("empty lyrics sing the tune on la, highlighting nothing", async () => {
+  test("empty lyrics sing the tune on 라, highlighting nothing", async () => {
+    const { roll, sungNow } = await import("../src/ui/singing.ts");
     voice = new WasmVoice(FS);
     const sing = useSing.getState;
     sing().setLyrics("");
@@ -370,6 +402,8 @@ describe("Sing mode, live keys", () => {
     planned({ type: "planned", id: 1, t0: voice.clock - 0.5, end: 0 });
     tickSinging();
     expect(sing().at).toBe(-1);
+    expect(sungNow()?.text.replace("-", "")).toBe("라");
+    expect(roll.notes.at(-1)?.text).toMatch(/^[라~]$/);
     stopSinging();
     sing().setLyrics("Hello there");
   });
@@ -734,53 +768,87 @@ describe("voice presets (#184)", () => {
     st().setBody(MALE);
   });
 
-  test("the menu lists the lit chip's voices; Male 1 lights Male; a chip leaves a preset for its body's default voice", async () => {
+  test("a chip leaves a preset for its body's default voice; Male 1 lights Male; a tone of your own stays", async () => {
     const { useStore } = await import("../src/ui/store.ts");
-    const { chooseBody, chooseVoice, voiceChoiceOf, voiceGroupOf, voicesFor } = await import("../src/ui/voices.ts");
+    const { chooseBody, chooseVoice, voiceChoiceOf, voiceGroupOf } = await import("../src/ui/voices.ts");
     const { PRESETS } = await import("../src/ui/body.ts");
     const st = () => useStore.getState();
     const now = () => voiceChoiceOf(st().body, st().register, st().source, useSing.getState().vibrato);
-    const listed = () => voicesFor(st().body, now(), st().register).map((p) => p.id);
 
-    chooseBody("male");
-    chooseVoice("default");
-    expect(listed()).toEqual(["male1"]);
     chooseVoice("male1");
     expect(voiceGroupOf(st().body, now(), st().register)).toBe("male"); // on a female body
-    expect(listed()).toEqual(["male1"]);
-    // a knob turned on Male 1 keeps the Male chip lit and its voices listed
+    // a knob turned on Male 1 keeps the Male chip lit
     st().setSource({ breathiness: 0.3 });
     expect(now()).toBeNull();
     expect(voiceGroupOf(st().body, now(), st().register)).toBe("male");
-    expect(listed()).toEqual(["male1"]);
     // and the Male chip's Default voice is the male body, not Male 1's female one (review on #185)
     chooseVoice("default");
     expect(st().body).toEqual(PRESETS.male);
     expect(st().register).toBeNull();
     expect(now()).toBe("default");
-    expect(voiceGroupOf(st().body, now(), st().register)).toBe("male");
     chooseVoice("male1");
-
-    // to Female: her default voice, and her voices listed
     chooseBody("female");
     expect(now()).toBe("default");
     expect(st().register).toBeNull();
-    expect(voiceGroupOf(st().body, now())).toBe("female");
-    expect(listed()).toEqual(["female1", "female2"]);
-    chooseBody("child");
-    expect(listed()).toEqual(["child1"]);
-
     // a tone of your own stays across a chip
     st().setSource({ breathiness: 0.55 });
     chooseBody("male");
     expect(st().source.breathiness).toBe(0.55);
     expect(now()).toBeNull();
-    // a blend from the triangle lights no chip and lists its nearest body's voices
+    // a blend from the triangle lights no chip
     st().setBody({ female: 0.8, child: 0.1 });
     expect(voiceGroupOf(st().body, now())).toBeNull();
-    expect(listed()).toEqual(["female1", "female2"]);
 
     st().setBody(PRESETS.male);
+    chooseVoice("default");
+  });
+
+  test("every voice in the menu can be picked from any other, reaches the engine whole, and is named again", async () => {
+    const { useStore } = await import("../src/ui/store.ts");
+    const { chooseVoice, voiceChoiceOf, VOICE_MENU, VOICE_PRESETS } = await import("../src/ui/voices.ts");
+    const st = () => useStore.getState();
+    const sent: { body?: unknown; source: Record<string, unknown> } = { source: {} };
+    const setSource = engineStub.setSource;
+    engineStub.setBody = (b: unknown) => void (sent.body = b);
+    engineStub.setSource = (v: Record<string, unknown>) => void Object.assign(sent.source, v);
+    expect(VOICE_MENU.map((m) => m.value)).toEqual(VOICE_PRESETS.map((p) => p.id));
+    expect(new Set(VOICE_MENU.map((m) => m.label)).size).toBe(VOICE_MENU.length);
+    for (const p of [...VOICE_PRESETS, ...[...VOICE_PRESETS].reverse()]) {
+      chooseVoice(p.id);
+      expect(st().body, p.id).toEqual(p.body);
+      expect(sent.body, p.id).toEqual(p.body);
+      expect(sent.source, p.id).toMatchObject(p.tone);
+      expect(voiceChoiceOf(st().body, st().register, st().source, useSing.getState().vibrato), p.id).toBe(p.id);
+    }
+    delete engineStub.setBody;
+    engineStub.setSource = setSource;
+    st().setBody(MALE);
+    chooseVoice("default");
+  });
+
+  test("a new voice's clock starts from zero, so the last voice's notes leave the piano roll", async () => {
+    const { useStore } = await import("../src/ui/store.ts");
+    const { chooseVoice } = await import("../src/ui/voices.ts");
+    const { roll } = await import("../src/ui/singing.ts");
+    useStore.setState({ started: true, mode: "sing" });
+    voice = new WasmVoice(FS);
+    const sing = () => {
+      singNoteOn(60, 96, MALE);
+      run(0.1);
+      singNoteOff(60, MALE);
+    };
+    for (const restart of [() => chooseVoice("giant"), () => rebuilt()]) {
+      sing();
+      expect(roll.notes.length).toBeGreaterThan(0);
+      restart();
+      expect(roll.notes).toEqual([]);
+    }
+    // a new tone on the same body goes on singing: its notes stay
+    sing();
+    const n = roll.notes.length;
+    useStore.getState().setSource({ breathiness: 0.5 });
+    expect(roll.notes.length).toBe(n);
+    useStore.getState().setBody(MALE);
     chooseVoice("default");
   });
 
@@ -801,5 +869,283 @@ describe("voice presets (#184)", () => {
     expect(octaves).toBeGreaterThan(0);
     expect((await top()) / (await top("male"))).toBeCloseTo(2 ** octaves, 2);
     engineStub.schedule = schedule;
+  });
+});
+
+describe("Hangul typed on the computer's keys", () => {
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const load = async () => {
+    const { useStore } = await import("../src/ui/store.ts");
+    const { jamoOf, typeDown, typeUp, typePitch, typeStop } = await import("../src/ui/hangul.ts");
+    const { roll } = await import("../src/ui/singing.ts");
+    typeStop();
+    stopSinging();
+    voice = new WasmVoice(FS);
+    useStore.setState({ started: true, mode: "sing", body: MALE });
+    useSing.getState().setVibrato(0);
+    roll.notes = [];
+    const hit = (code: string, shift = false, midi = 48) => typeDown(code, jamoOf(code, shift)!, midi);
+    const written = () => roll.notes.map((n) => n.text);
+    return { hit, typeUp, typePitch, typeStop, written };
+  };
+  const loud = (r: { rms: number[] }) => median(r.rms);
+
+  test("ㅇ is silent, ㅏ sounds for as long as it is down, and stops when it is let go", async () => {
+    const { hit, typeUp, typePitch, written } = await load();
+    hit("KeyD");
+    expect(loud(run(0.2))).toBeLessThan(1e-4);
+    hit("KeyK");
+    typeUp("KeyD");
+    const a = run(0.6);
+    const long = run(3);
+    expect(Math.abs(cents(median(a.late(a.f0)), 48))).toBeLessThan(30);
+    expect(loud(long)).toBeGreaterThan(loud(a) * 0.7);
+    // a digit moves it while it sounds
+    expect(typePitch(55)).toBe(true);
+    const b = run(0.6);
+    expect(Math.abs(cents(median(b.late(b.f0)), 55))).toBeLessThan(30);
+    typeUp("KeyK");
+    await wait(130);
+    const off = run(0.6);
+    expect(median(off.late(off.rms))).toBeLessThan(loud(a) * 0.01);
+    expect(typePitch(48)).toBe(false);
+    expect(written()).toEqual(["아", "~"]);
+  });
+
+  test("a consonant between two vowels opens the second: 아이, 하고 and 하세요 are never 앙이, 학오, 핫", async () => {
+    const { hit, typeUp, written } = await load();
+    for (const [keys, text] of [["DKDL", ["아", "이"]], ["GKRH", ["하", "고"]], ["GKTPDY", ["하", "세", "요"]]] as const) {
+      const from = written().length;
+      let last = "";
+      for (const k of keys) {
+        hit(`Key${k}`);
+        if (last) typeUp(last);
+        last = `Key${k}`;
+        run(0.08);
+        await wait(40);
+        // (the vowel goes on meanwhile)
+      }
+      typeUp(last);
+      await wait(130);
+      expect(written().slice(from)).toEqual([...text]);
+    }
+  });
+
+  test("안녕: the first ㄴ closes, the second opens; a ㄴ or ㅇ held rings on through the nose, a ㄱ shuts the sound", async () => {
+    const { hit, typeUp, written } = await load();
+    for (const k of "DKSSUD") {
+      hit(`Key${k}`);
+      run(0.1);
+      await wait(20);
+      if (k !== "U" && k !== "D") typeUp(`Key${k}`);
+    }
+    await wait(430);
+    const ng = run(0.6);
+    expect(written()).toEqual(["안", "녕"]);
+    expect(Math.min(...ng.late(ng.voicing))).toBeGreaterThan(0.5);
+    expect(Math.max(...ng.late(ng.minOral))).toBeLessThan(0.05);
+    typeUp("KeyU");
+    typeUp("KeyD");
+    await wait(130);
+    const off = run(0.6);
+    expect(median(off.late(off.rms))).toBeLessThan(loud(ng) * 0.01);
+
+    hit("KeyD");
+    hit("KeyK");
+    const a = run(0.4);
+    hit("KeyR");
+    await wait(430);
+    const k = run(0.6);
+    expect(written().at(-1)).toBe("악");
+    expect(median(k.late(k.rms))).toBeLessThan(loud(a) * 0.01);
+  });
+
+  test("what is shown is what the letters write, typed fast and joined or slowly and apart; codas go over to a vowel", async () => {
+    const { hit, typeUp, typeStop } = await load();
+    const lines: [string, string][] = [
+      ["DKSSUDGKTPDY", "안녕하세요"], ["GKSK", "하나"], ["TKFKDGO", "사랑해"], ["WHGDKDY", "좋아요"], ["DJQTDJ", "없어"],
+      ["DLFRDJ", "읽어"], ["DLtDJ", "있어"], ["DMLTK", "의사"], ["RHKWK", "과자"], ["QKFFL", "발리"], ["ROQTL", "갭시"], ["DKSWEK", "앉다"],
+    ];
+    // slowly, a coda is sung before the vowel that takes it over comes
+    for (const [each, up, some] of [[60, 80, lines], [450, 150, lines.filter(([, text]) => ["하나", "없어", "앉다"].includes(text))]] as const) {
+      for (const [keys, text] of some) {
+        useSing.setState({ typed: "" });
+        const ups: Promise<unknown>[] = [];
+        for (const k of keys) {
+          const code = `Key${k.toUpperCase()}`;
+          hit(code, k !== k.toUpperCase());
+          ups.push(wait(up).then(() => typeUp(code)));
+          run(each / 1000);
+          await wait(each);
+        }
+        await Promise.all(ups);
+        await wait(540);
+        expect(useSing.getState().typed, `${each} ms`).toBe(text);
+        const off = run(0.5);
+        expect(median(off.late(off.rms)), `${text} hangs, ${each} ms`).toBeLessThan(1e-3);
+        typeStop();
+      }
+    }
+  }, 60_000);
+
+  test("a vowel held until the next key goes on through the consonant between: 아이, 하세요 and 사랑해 at 300 ms a key", async () => {
+    const { hit, typeUp, typeStop, written } = await load();
+    for (const [keys, text] of [["DKDL", "아이"], ["GKTPDY", "하세요"], ["TKFKDGO", "사랑해"]]) {
+      const from = written().length;
+      let last = "";
+      for (const k of keys) {
+        hit(`Key${k}`);
+        run(0.05);
+        if (last) typeUp(last);
+        last = `Key${k}`;
+        await wait(300);
+      }
+      typeStop();
+      expect(written().slice(from).join("")).toBe(text);
+      run(0.3);
+    }
+  });
+
+  test("a space right after a coda still sings it", async () => {
+    const { hit, typeUp, written } = await load();
+    const { typeSpace } = await import("../src/ui/hangul.ts");
+    useSing.setState({ typed: "" });
+    let last = "";
+    for (const k of "DKSSUD") {
+      hit(`Key${k}`);
+      if (last) typeUp(last);
+      last = `Key${k}`;
+      run(0.1);
+      await wait(20);
+    }
+    typeUp(last);
+    typeSpace();
+    expect(useSing.getState().typed).toBe("안녕 ");
+    expect(written()).toEqual(["안", "녕"]);
+    expect(Math.min(...run(0.3).minOral)).toBeLessThan(0.05); // the ㅇ's closure
+    const off = run(0.6);
+    expect(median(off.late(off.rms))).toBeLessThan(1e-3);
+  });
+
+  test("a ㅇ typed after the vowel is over: with a space it is the coda, hummed; alone it waits in silence for its vowel", async () => {
+    const { hit, typeUp, typeStop, written } = await load();
+    const { typeSpace } = await import("../src/ui/hangul.ts");
+    const slow = async () => {
+      useSing.setState({ typed: "" });
+      hit("KeyD");
+      hit("KeyK");
+      typeUp("KeyD");
+      run(0.2);
+      typeUp("KeyK");
+      await wait(150);
+      run(0.3);
+      hit("KeyD");
+      typeUp("KeyD");
+    };
+    await slow();
+    typeSpace();
+    const hum = run(0.1);
+    expect(useSing.getState().typed).toBe("앙 ");
+    expect(written()).toEqual(["아", "ㅇ"]);
+    expect(Math.min(...hum.minOral)).toBeLessThan(0.05);
+    expect(Math.max(...hum.rms)).toBeGreaterThan(1e-3);
+    await wait(150);
+    const off = run(0.6);
+    expect(median(off.late(off.rms))).toBeLessThan(1e-3);
+
+    await slow();
+    await wait(430);
+    expect(Math.max(...run(0.3).rms)).toBeLessThan(1e-3);
+    hit("KeyK");
+    expect(useSing.getState().typed).toBe("아아");
+    expect(written()).toEqual(["아", "ㅇ", "아", "아"]);
+    typeStop();
+    run(0.5);
+
+    // however late the key that makes it a coda comes
+    for (const [keys, text, sung] of [["TKFKDGO", "사랑해", ["라", "ㅇ", "해"]], ["DKSSUD ", "안녕 ", ["녀", "ㅇ"]]] as const) {
+      useSing.setState({ typed: "" });
+      for (const k of keys) {
+        if (k === " ") typeSpace();
+        else hit(`Key${k}`);
+        if (k === " " || k === "G") expect(Math.max(...run(0.1).rms), `the ㅇ of ${text}`).toBeGreaterThan(1e-3);
+        await wait(150);
+        typeUp(`Key${k}`);
+        await wait(300);
+        run(0.3);
+      }
+      expect(useSing.getState().typed).toBe(text);
+      expect(written().slice(-sung.length)).toEqual([...sung]);
+      typeStop();
+    }
+  });
+
+  test("a coda is said as before the next consonant: the ㅂ of 합니다 hums, that of 합격 stops the sound", async () => {
+    const { hit, typeStop } = await load();
+    for (const [keys, hums] of [["GKQS", true], ["GKQR", false]] as const) {
+      for (const k of keys) {
+        hit(`Key${k}`);
+        run(k === "K" ? 0.4 : 0.05);
+      }
+      const r = run(0.3);
+      if (hums) expect(Math.min(...r.late(r.voicing))).toBeGreaterThan(0.5);
+      else expect(median(r.late(r.rms))).toBeLessThan(1e-3);
+      expect(Math.min(...r.minOral)).toBeLessThan(0.05);
+      typeStop();
+      run(0.5);
+    }
+  });
+
+  test("와 as the first thing typed, before the audio is up, is sung once it is", async () => {
+    const { hit, typeStop, written } = await load();
+    const { useStore } = await import("../src/ui/store.ts");
+    useStore.setState({ started: false });
+    for (const k of "RHK") hit(`Key${k}`);
+    expect(written()).toEqual([]);
+    startAudio();
+    await wait(10);
+    expect(written()).toEqual(["과"]);
+    const r = run(0.5);
+    expect(Math.min(...r.late(r.voicing))).toBeGreaterThan(0.5);
+    typeStop();
+  });
+
+  test("two letters make one: ㅗㅏ is ㅘ, ㄹㄱ is ㄺ, with Shift ㄱ is ㄲ", async () => {
+    const { hit, typeStop, written } = await load();
+    for (const [keys, text] of [["rHK", "꽈"], ["RHK", "과"], ["DML", "의"], ["EKFR", "닭"], ["TKFA", "삶"]]) {
+      for (const k of keys) {
+        hit(`Key${k.toUpperCase()}`, k !== k.toUpperCase());
+        run(0.1);
+      }
+      await wait(430);
+      expect(written().at(-1)).toBe(text);
+      typeStop();
+      run(0.3);
+    }
+    expect(written()).toHaveLength(5);
+  });
+
+  test("a consonant that can't close, and a voice changed under the keys, leave nothing hanging", async () => {
+    const { hit, typeUp } = await load();
+    const { useStore } = await import("../src/ui/store.ts");
+    hit("KeyD");
+    hit("KeyK");
+    const a = run(0.4);
+    hit("KeyE", true); // ㄸ is no coda
+    await wait(430);
+    run(0.1);
+    typeUp("KeyK");
+    await wait(130);
+    const off = run(0.6);
+    expect(median(off.late(off.rms))).toBeLessThan(loud(a) * 0.01);
+    typeUp("KeyE");
+    hit("KeyD");
+    hit("KeyK");
+    run(0.2);
+    useStore.getState().setBody(MALE);
+    const quiet = run(0.6);
+    expect(median(quiet.late(quiet.rms))).toBeLessThan(loud(a) * 0.01);
+    typeUp("KeyK");
+    await wait(130);
   });
 });

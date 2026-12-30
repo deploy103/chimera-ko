@@ -3,7 +3,7 @@
  * written for this instrument except Twinkle (traditional). Each phrase is one line of lyrics; a song longer than the tune goes round again.
  * Notes are [midi, beats], at the female voice's pitch; `octave` shifts the other bodies, as the
  * demo songs do. Phrases end on a long note: the breath before the next line comes out of it.
- * After the moods come the engine's other demo songs (contributed ones among them), by name and
+ * After the moods come Arirang (traditional) and the engine's other demo songs (contributed ones among them), by name and
  * with their own words; the menu lists them under their language (TUNE_MENU).
  */
 import { DEMO_SONGS, type Lang } from "../wasm/engine.ts";
@@ -40,6 +40,8 @@ export interface Tune {
   phrases: [number, number][][];
   /** a demo song's own words: choosing it puts them in the lyrics, and Sing sings them a syllable to a note */
   lyrics?: string;
+  /** notes (counted through the phrases) that hold the syllable before them, when its own words are sung */
+  held?: readonly number[];
   /** a demo song's language (a mood has none: it takes words in any) */
   lang?: SongLang;
 }
@@ -58,11 +60,11 @@ function fromDemo(id: string, name: string, demo: string, sizes: number[]): Tune
 
 const MOODS: Tune[] = [
   // "Made of air", the instrument's own: minor, unhurried
-  fromDemo("dreamy", "Dreamy", "Made of air", [9, 10]),
+  fromDemo("dreamy", "몽환적인", "Made of air", [9, 10]),
   {
     // major, bright, climbing
     id: "joyful",
-    name: "Joyful",
+    name: "신나는",
     bpm: 104,
     octave: { male: -1, female: 0, child: 0 },
     phrases: [
@@ -75,7 +77,7 @@ const MOODS: Tune[] = [
   {
     // minor, slow, falling back home
     id: "somber",
-    name: "Somber",
+    name: "쓸쓸한",
     bpm: 76,
     octave: { male: -1, female: 0, child: 0 },
     phrases: [
@@ -88,7 +90,7 @@ const MOODS: Tune[] = [
   {
     // quick, short notes, room for many words
     id: "playful",
-    name: "Playful",
+    name: "장난스러운",
     bpm: 120,
     octave: { male: -1, female: 0, child: 0 },
     phrases: [
@@ -101,7 +103,7 @@ const MOODS: Tune[] = [
   {
     // a slow waltz, long notes
     id: "gentle",
-    name: "Gentle",
+    name: "잔잔한",
     bpm: 96,
     octave: { male: -1, female: 0, child: 0 },
     phrases: [
@@ -111,11 +113,43 @@ const MOODS: Tune[] = [
       [[65, 2], [69, 1], [67, 2], [64, 1], [62, 2], [64, 1], [65, 3]],
     ],
   },
-  fromDemo("twinkle", "Twinkle, twinkle", "Twinkle, twinkle", [7, 7]),
+  fromDemo("twinkle", "작은 별", "Twinkle, twinkle", [7, 7]),
 ];
 
+/** a note of so many eighths, in 9/8 (the beat is a dotted quarter) */
+const e = (midi: number, eighths: number): [number, number] => [midi, eighths / 3];
+
+/**
+ * Bonjo Arirang's refrain (traditional), in 9/8 as the gayageum version in S. R. Park, "Performance
+ * Analysis of the Korean Folk Song Bonjo Arirang" (2023), example 5, a fifth up; "요" is held through
+ * its bar as singers do, where the gayageum repeats the figure.
+ */
+export const ARIRANG: Tune & { lyrics: string } = {
+  id: "arirang",
+  name: "아리랑",
+  bpm: 66,
+  octave: { male: -1, female: 0, child: 0 },
+  phrases: [
+    [
+      e(62, 3), e(62, 2), e(64, 1), e(62, 2), e(64, 1), // 아 리~ 랑~
+      e(67, 3), e(67, 2), e(69, 1), e(67, 2), e(69, 1), // 아 리~ 랑~
+      e(71, 3), e(69, 1), e(71, 1), e(69, 1), e(67, 2), e(64, 1), // 아 라~~ 리~
+      e(62, 9), // 요
+    ],
+    [
+      e(67, 3), e(67, 2), e(69, 1), e(67, 2), e(69, 1), // 아 리~ 랑~
+      e(71, 2), e(69, 1), e(67, 2), e(64, 1), e(62, 2), e(64, 1), // 고~ 개~ 로~
+      e(67, 3), e(67, 2), e(69, 1), e(67, 3), // 넘 어~ 간
+      e(67, 9), // 다
+    ],
+  ],
+  lyrics: "아리랑 아리랑 아라리요\n아리랑 고개로 넘어간다",
+  held: [2, 4, 7, 9, 12, 13, 15, 19, 21, 23, 25, 27, 30],
+  lang: "ko",
+};
+
 /** every other demo song as written: one phrase, its own words (a song added to the engine's catalog shows up here) */
-const SONGS: Tune[] = DEMO_SONGS.filter((d) => !borrowed.has(d.name)).map((d) => ({
+const SONGS: Tune[] = [ARIRANG, ...DEMO_SONGS.filter((d) => !borrowed.has(d.name)).map((d) => ({
   id: `song:${d.name}`,
   name: d.name,
   bpm: d.bpm,
@@ -123,24 +157,24 @@ const SONGS: Tune[] = DEMO_SONGS.filter((d) => !borrowed.has(d.name)).map((d) =>
   phrases: [d.notes.map(([m, b]): [number, number] => [m, b])],
   lyrics: d.lyrics,
   lang: SONG_LANG[d.name],
-}));
+}))];
 
 export const TUNES: readonly Tune[] = [...MOODS, ...SONGS];
 
 /** each language's name in the menu's headings, in the order the headings come */
 const LANG_NAMES: Record<SongLang, string> = {
-  en: "English",
-  tr: "Turkish",
-  es: "Spanish",
-  fi: "Finnish",
-  zh: "Mandarin",
-  ja: "Japanese",
-  ko: "Korean",
-  ru: "Russian",
+  ko: "한국어",
+  en: "영어",
+  tr: "튀르키예어",
+  es: "스페인어",
+  fi: "핀란드어",
+  zh: "중국어",
+  ja: "일본어",
+  ru: "러시아어",
 };
 
 /** The Tune menu: the moods, then the songs under their language's heading. */
 export const TUNE_MENU: readonly { tune: Tune; group: string }[] = [
-  ...MOODS.map((tune) => ({ tune, group: "Tunes, any words" })),
-  ...(Object.keys(LANG_NAMES) as SongLang[]).flatMap((l) => SONGS.filter((t) => t.lang === l).map((tune) => ({ tune, group: `Songs in ${LANG_NAMES[l]}` }))),
+  ...MOODS.map((tune) => ({ tune, group: "아무 가사나 붙이는 곡" })),
+  ...(Object.keys(LANG_NAMES) as SongLang[]).flatMap((l) => SONGS.filter((t) => t.lang === l).map((tune) => ({ tune, group: `${LANG_NAMES[l]} 노래` }))),
 ];

@@ -13,14 +13,15 @@ async function boot(): Promise<void> {
     const { mount } = await import("./ui/mount.tsx");
     await mount(root);
   } catch (err) {
+    console.error(err);
     root.replaceChildren();
     const box = document.createElement("div");
     box.className = "boot-error";
     const msg = document.createElement("p");
-    msg.textContent = `The voice engine could not load: ${err instanceof Error ? err.message : String(err)}`;
+    msg.textContent = "목소리 엔진을 불러오지 못했습니다. 연결을 확인하고 다시 시도해 주세요. 계속 안 되면 페이지를 새로고침하세요.";
     const retry = document.createElement("button");
     retry.className = "primary";
-    retry.textContent = "Try again";
+    retry.textContent = "다시 시도";
     retry.onclick = () => void boot();
     box.append(msg, retry);
     root.append(box);

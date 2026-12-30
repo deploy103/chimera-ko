@@ -54,7 +54,7 @@ function attach(a: MIDIAccess): void {
   a.inputs.forEach((input) => {
     if (input.state === "disconnected") return;
     live.add(input.id);
-    names.push(input.name || "MIDI keyboard");
+    names.push(input.name || "MIDI 건반");
     input.onmidimessage = (e: MIDIMessageEvent) => {
       const d = e.data;
       if (!d || d.length < 2) return;

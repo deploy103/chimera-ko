@@ -41,6 +41,10 @@ export class WasmVoice {
   stop(): void {
     this.x.engine_stop_speech(this.h);
   }
+  /** Rebuild the voice as this body, as the worklet's "body" message does. */
+  setBody(b: { female: number; child: number; length?: number }): void {
+    this.x.engine_set_body(this.h, b.female, b.child, b.length ?? 1);
+  }
   setGate(level: number): void {
     this.x.engine_set_gate(this.h, level);
   }

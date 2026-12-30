@@ -31,12 +31,12 @@ export function ActionBar(props: { label: string; onSpace: () => void; children:
         <div className="act-row">{props.children}</div>
         {err && (
           <p className="act-error" role="alert">
-            Audio could not start: {err}. Press again to retry.
+            소리를 시작하지 못했습니다. 페이지를 새로고침한 뒤 다시 눌러 주세요.
           </p>
         )}
         {overloaded && (
           <p className="act-error" role="status">
-            This device can't keep up, so the voice breaks up or goes silent. Plugging in, or closing other tabs, may help.
+            이 기기가 계산을 따라가지 못해 소리가 끊기거나 멈춥니다. 전원을 연결하거나 다른 탭을 닫아 보세요.
           </p>
         )}
       </div>
@@ -50,7 +50,7 @@ export function ActionBar(props: { label: string; onSpace: () => void; children:
  */
 export function PrimaryButton(props: { label: string; playing?: boolean; busy?: string | null; pressed?: boolean; icon?: "play" | "breath"; className?: string; title?: string; onClick: () => void }) {
   const starting = useStore((s) => s.starting);
-  const text = starting && props.pressed !== false ? "Starting…" : props.busy ? props.busy : props.playing ? "Stop" : props.label;
+  const text = starting && props.pressed !== false ? "준비 중…" : props.busy ? props.busy : props.playing ? "정지" : props.label;
   return (
     <button type="button" className={`act-primary${props.playing ? " on" : ""}${props.className ? " " + props.className : ""}`} onClick={props.onClick} disabled={starting || !!props.busy} title={props.title}>
       <span className={`act-icon ${props.playing ? "stop" : (props.icon ?? "play")}`} aria-hidden="true" />

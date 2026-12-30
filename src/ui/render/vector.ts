@@ -10,7 +10,7 @@ import { TEXT, V, core } from "../colors.ts";
 export type Pt = [number, number];
 
 /** Hershey Simplex first; anything it lacks (IPA, ², ×) falls back to Archivo, which covers IPA. */
-export const HERSHEY = '"Hershey", "Archivo", system-ui, sans-serif';
+export const HERSHEY = '"Hershey", "Archivo", "Noto Sans KR", system-ui, sans-serif';
 /**
  * Canvas font. Hershey Light is a hairline at label sizes, so it is used only for display sizes
  * (20 px and up); smaller text is always Medium.

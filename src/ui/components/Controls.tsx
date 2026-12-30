@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useRef } from "react";
 
 export function Slider(props: {
   label: string;
@@ -59,8 +59,11 @@ export function Segmented<T extends string>(props: { value: T | null; options: {
 /**
  * A choice of a few named things (a song, a pattern), as a native select in the vector look.
  * Options with a `group` are listed under it (consecutive ones share a heading).
+ * Chosen with the mouse, it gives up the focus: the letters then play notes again. With the
+ * keyboard it keeps it, for the next arrow key.
  */
 export function Menu<T extends string>(props: { label: string; value: T; options: { value: T; label: string; disabled?: boolean; group?: string }[]; onChange: (v: T) => void; icon?: "note" }) {
+  const byPointer = useRef(false);
   const runs: { group?: string; options: typeof props.options }[] = [];
   for (const o of props.options) {
     const last = runs[runs.length - 1];
@@ -80,7 +83,16 @@ export function Menu<T extends string>(props: { label: string; value: T; options
           <path d="M6.6 12.4V1.5l4.4 2.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
         </svg>
       )}
-      <select aria-label={props.label} value={props.value} onChange={(e) => props.onChange(e.target.value as T)}>
+      <select
+        aria-label={props.label}
+        value={props.value}
+        onPointerDown={() => (byPointer.current = true)}
+        onBlur={() => (byPointer.current = false)}
+        onChange={(e) => {
+          props.onChange(e.target.value as T);
+          if (byPointer.current) e.target.blur();
+        }}
+      >
         {runs.map((r, i) =>
           r.group === undefined ? (
             r.options.map(option)

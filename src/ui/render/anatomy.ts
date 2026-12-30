@@ -35,12 +35,12 @@ export function faceHandles(model: VoiceModel, f: HumanFrame, a: HumanArtic): Ha
   const J = jawFn(model, a);
   const lips = { x: (f.upperLip[6].x + f.lowerLip[6].x) / 2 + 0.15, y: (f.upperLip[6].y + f.lowerLip[6].y) / 2 };
   return [
-    { id: "tongue", pos: f.tongueCenter, label: "Tongue body" },
-    { id: "tip", pos: f.tip, label: "Tongue tip" },
-    { id: "jaw", pos: J(7.5, 4.9), label: "Jaw" },
-    { id: "lips", pos: lips, label: "Lips" },
-    { id: "velum", pos: f.velum[Math.floor(f.velum.length / 2)], label: "Soft palate" },
-    { id: "larynx", pos: { x: f.glottis.x + 1.2 * t.scale, y: f.glottis.y }, label: "Larynx" },
+    { id: "tongue", pos: f.tongueCenter, label: "혀" },
+    { id: "tip", pos: f.tip, label: "혀끝" },
+    { id: "jaw", pos: J(7.5, 4.9), label: "턱" },
+    { id: "lips", pos: lips, label: "입술" },
+    { id: "velum", pos: f.velum[Math.floor(f.velum.length / 2)], label: "연구개" },
+    { id: "larynx", pos: { x: f.glottis.x + 1.2 * t.scale, y: f.glottis.y }, label: "후두" },
   ];
 }
 
@@ -149,6 +149,8 @@ export class AnatomyRenderer {
   private oy = 0;
   private w = 0;
   private h = 0;
+  /** the head size the view is fitted to: a male's (1), so bodies compare, or a bigger body's own */
+  private size = 1;
   /** a narrow screen (a phone): readouts in a row above the head, slots in a row below it */
   private compact = false;
   private sparkSeed = 1;
@@ -169,16 +171,22 @@ export class AnatomyRenderer {
   resize(w: number, h: number): void {
     this.w = w;
     this.h = h;
+    this.fit();
+  }
+
+  private fit(): void {
+    const { w, h } = this;
+    const x0 = HEAD.x0 * this.size, x1 = HEAD.x1 * this.size, y0 = HEAD.y0 * this.size, y1 = HEAD.y1 * this.size;
     // the readouts need room beside the head; a narrow screen (a phone) moves them above and below it.
     // A tall desktop screen keeps them beside it: the head is then fitted to the width and centred,
     // leaving room above and below, where the compact rows ran over the skull.
     this.compact = w < 560;
     const padX = 12, padT = this.compact ? 62 : 10, padB = this.compact ? 92 : 8;
-    this.scale = Math.max(1, Math.min((w - 2 * padX) / (HEAD.x1 - HEAD.x0), (h - padT - padB) / (HEAD.y1 - HEAD.y0)));
+    this.scale = Math.max(1, Math.min((w - 2 * padX) / (x1 - x0), (h - padT - padB) / (y1 - y0)));
     // left-aligned when there is room to spare, so the readouts get the space in front of the face
-    const spare = w - 2 * padX - (HEAD.x1 - HEAD.x0) * this.scale;
-    this.ox = padX + (this.compact ? spare / 2 : Math.min(spare / 2, Math.max(0, spare - 220))) - HEAD.x0 * this.scale;
-    this.oy = padT + Math.max(0, (h - padT - padB - (HEAD.y1 - HEAD.y0) * this.scale) / 2) + HEAD.y1 * this.scale;
+    const spare = w - 2 * padX - (x1 - x0) * this.scale;
+    this.ox = padX + (this.compact ? spare / 2 : Math.min(spare / 2, Math.max(0, spare - 220))) - x0 * this.scale;
+    this.oy = padT + Math.max(0, (h - padT - padB - (y1 - y0) * this.scale) / 2) + y1 * this.scale;
     for (const p of this.particles) p.px = NaN;
   }
 
@@ -244,6 +252,11 @@ export class AnatomyRenderer {
     opts: { hover: HandleId | null; drag: HandleId | null; showHandles?: boolean; dt: number; formants: number[]; slots: Slot[]; info: string[] },
   ): void {
     this.clock += opts.dt;
+    const size = Math.max(1, model.tract.scale);
+    if (size !== this.size) {
+      this.size = size;
+      this.fit();
+    }
     const G = this.geometry(model, f, a);
     const pts = (v: Vec[]) => v.map((p) => this.P(p));
     const line = (v: Vec[], color: string, w: number, o: { alpha?: number; hot?: boolean; close?: boolean } = {}) => beamPts(ctx, pts(v), color, w, o);
@@ -459,7 +472,7 @@ export class AnatomyRenderer {
     const lipsX = Math.max(this.P(end.inner)[0], this.P(end.outer)[0]);
     const atLips = lipsX - Math.max(x0, x1) < 1.5 * this.pxPerCm;
     const lx = atLips ? Math.min(x0, x1) - 10 : Math.max(x0, x1) + 10, ly = Math.min(y0, y1) - 4;
-    label(ctx, ma <= 0.0005 ? "CLOSED" : `${ma.toFixed(2)} CM²`, lx, ly, { size: 11, color: V.white, ls: 0.12, align: atLips ? "right" : "left" });
+    label(ctx, ma <= 0.0005 ? "닫힘" : `${ma.toFixed(2)} CM²`, lx, ly, { size: 11, color: V.white, ls: 0.12, align: atLips ? "right" : "left" });
   }
 
   private drawHandles(ctx: CanvasRenderingContext2D, model: VoiceModel, f: HumanFrame, a: HumanArtic, hover: HandleId | null, drag: HandleId | null): void {

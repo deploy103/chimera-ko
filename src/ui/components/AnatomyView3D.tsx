@@ -121,6 +121,7 @@ export function AnatomyView3D(props: { slots?: SlotsFn; info?: InfoFn; showForma
     let posed: VoiceModel | null = null;
     /** the head centre the camera was placed for (a new body moves the view with it) */
     const posedTarget = new THREE.Vector3();
+    let posedDistance = 1;
     const home = () => {
       const m = feedRef.current?.model ?? model.current;
       if (m) {
@@ -207,13 +208,18 @@ export function AnatomyView3D(props: { slots?: SlotsFn; info?: InfoFn; showForma
             camera.position.copy(p.side);
             controls.target.copy(p.target);
             moveTo(p.home, p.target, 1.6);
+          } else if (tween.on) {
+            // on the way home: to this body's home instead
+            moveTo(p.home, p.target, 0.9);
           } else {
-            // another body: keep the view, centred on the new head
+            // another body: keep the view, centred on the new head and as far off as its size needs
             off.copy(p.target).sub(posedTarget);
-            camera.position.add(off);
+            const from = controls.target.clone();
             controls.target.add(off);
+            camera.position.sub(from).multiplyScalar(p.home.distanceTo(p.target) / posedDistance).add(controls.target);
           }
           posedTarget.copy(p.target);
+          posedDistance = p.home.distanceTo(p.target);
           posed = m;
         } else if (refit) {
           const p = r.poses(m);
@@ -235,7 +241,7 @@ export function AnatomyView3D(props: { slots?: SlotsFn; info?: InfoFn; showForma
         cssScale(ctx, w, h);
         if (r.caliper) {
           const [cx, cy] = r.project(r.caliper.x, r.caliper.y, r.caliper.z);
-          label(ctx, r.caliper.area <= 0.0005 ? "CLOSED" : `${r.caliper.area.toFixed(2)} CM²`, cx + 10, cy - 6, { size: 11, color: V.white, ls: 0.12 });
+          label(ctx, r.caliper.area <= 0.0005 ? "닫힘" : `${r.caliper.area.toFixed(2)} CM²`, cx + 10, cy - 6, { size: 11, color: V.white, ls: 0.12 });
         }
         if (readouts) {
           const info = infoRef.current(m, f, tele).map((s) => s.toUpperCase());
@@ -269,12 +275,12 @@ export function AnatomyView3D(props: { slots?: SlotsFn; info?: InfoFn; showForma
   if (failed)
     return (
       <div className="anatomy three">
-        <p className="no-webgl">3D needs WebGL, which this browser has turned off. Untick 3D for the flat view.</p>
+        <p className="no-webgl">이 브라우저에서 WebGL이 꺼져 있어 3D를 그릴 수 없습니다. 3D 버튼을 끄면 평면 화면이 나옵니다.</p>
       </div>
     );
   return (
     <div ref={wrapRef} className="anatomy three">
-      <canvas ref={canvasRef} aria-label="Vocal tract in 3D. Drag to turn the head, scroll or pinch to zoom, double-click to go back to the starting view." role="img" />
+      <canvas ref={canvasRef} aria-label="3D 성도. 끌면 머리가 돌고, 휠이나 두 손가락으로 확대하며, 두 번 누르면 처음 시점으로 돌아갑니다." role="img" />
     </div>
   );
 }

@@ -8,7 +8,7 @@ import { creatureById } from "../wasm/engine.ts";
 import type { ParamDef } from "../wasm/types.ts";
 import type { BodyName } from "../worklet/protocol.ts";
 import { BEAT_PRESETS, BASS_NOTE, beatReady, parseBeat, type BeatStep } from "../wasm/engine.ts";
-import { singNoteOn, singNoteOff, stopSinging } from "./singing.ts";
+import { clearRoll, singNoteOn, singNoteOff, stopSinging } from "./singing.ts";
 import { stopSpeaking, cutSpeech } from "./speech.ts";
 import { connectMidi, disconnectMidi, type MidiStatus } from "./midi.ts";
 
@@ -165,9 +165,9 @@ export const useStore = create<State>((set, get) => ({
   startError: null,
   lightAudio: false,
   overloaded: false,
-  body: PRESETS.male,
+  body: PRESETS.female,
   register: null,
-  source: { ...DEFAULT_SOURCE },
+  source: { ...DEFAULT_SOURCE, f0: defaultF0(PRESETS.female) },
   artic: (() => {
     const tip = restTip(NEUTRAL.jaw, NEUTRAL.tbX, NEUTRAL.tbY);
     return { ...NEUTRAL, ttX: tip.x, ttY: tip.y };
@@ -176,7 +176,7 @@ export const useStore = create<State>((set, get) => ({
   volume: 0.8,
   hold: false,
   heldNotes: [],
-  view: { pressure: true, particles: true, grid: false, calipers: true, threeD: false },
+  view: { pressure: true, particles: true, grid: false, calipers: true, threeD: true },
   // the app opens on Sing: hearing a song is the quickest way in (the plugin opens there too)
   mode: "sing",
   setMode: (m) => {
@@ -319,6 +319,7 @@ export const useStore = create<State>((set, get) => ({
         sendState(get());
         set({ started: true, starting: false });
       } catch (e) {
+        console.error("audio: couldn't start:", e);
         set({ starting: false, startError: e instanceof Error ? e.message : String(e) });
       } finally {
         startPromise = null;
@@ -330,6 +331,7 @@ export const useStore = create<State>((set, get) => ({
     session++;
     // the new voice starts without the old one's score: a sung note would hang
     if (get().mode === "sing") stopSinging();
+    clearRoll();
     const f0 = defaultF0(register ? PRESETS[register] : b);
     // nor does speech carry over (and the new voice's clock starts again from zero)
     if (get().mode === "speak") stopSpeaking();
@@ -458,6 +460,7 @@ engine.onStatus(() => useStore.setState({ lightAudio: engine.light, overloaded: 
 engine.onRebuilt(() => {
   session++;
   stopSinging();
+  clearRoll();
   cutSpeech();
   useStore.setState({ heldNotes: [] });
   sendState(useStore.getState());

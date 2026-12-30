@@ -60,12 +60,12 @@ export function BodyPad() {
       className="body-pad"
       role="slider"
       tabIndex={0}
-      aria-label="Body between male, female and child"
+      aria-label="남성, 여성, 어린이 사이의 몸"
       aria-valuetext={bodyLabel(body)}
       aria-valuenow={Math.round(body.child * 100)}
       aria-valuemin={0}
       aria-valuemax={100}
-      title={`${bodyLabel(body)} — drag between male, female and child; arrow keys step`}
+      title={`${bodyLabel(body)} — 남성, 여성, 어린이 사이로 끌어 옮깁니다. 방향키로도 움직입니다`}
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         (e.currentTarget as Element).setPointerCapture(e.pointerId);

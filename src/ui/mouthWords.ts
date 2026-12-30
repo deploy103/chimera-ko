@@ -28,7 +28,10 @@ export interface Trail {
 export function advanceTrail(t: Trail, word: MouthWord | null, clock: number): void {
   const e = t.entries;
   const top = e[e.length - 1];
-  if (top && word && top.word.key === word.key) top.left = null;
+  if (top && word && top.word.key === word.key) {
+    top.left = null;
+    top.word = word; // a syllable being typed grows: 아, 안
+  }
   else {
     if (top && top.left === null) top.left = clock;
     if (word) e.push({ word, left: null });

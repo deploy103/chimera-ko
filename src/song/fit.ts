@@ -113,7 +113,7 @@ export function fitSong(tune: Tune, syls: Syllable[], shift = 0): { notes: SungN
   return { notes, from };
 }
 
-/** The words a tune is sung on when none are given: "la" on every note. */
+/** The words a tune is sung on when none are given: "라" on every note. */
 export function la(tune: Tune): string {
-  return tune.phrases.map((p) => p.map(() => "la").join(" ")).join("\n");
+  return tune.phrases.map((p) => p.map(() => "라").join(" ")).join("\n");
 }

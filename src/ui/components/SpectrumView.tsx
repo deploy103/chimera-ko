@@ -47,7 +47,7 @@ export function SpectrumView(props: { ring?: boolean }) {
       const p = new Path2D();
       p.rect(fx(2400), top - 6, fx(3600) - fx(2400), bot - top + 6);
       beam(ctx, p, V.white, 1, { dash: [3, 4], alpha: 0.6 });
-      label(ctx, "RING", fx(3600) + 4, top + 4, { size: LABEL_MIN, color: V.white, ls: 0.16 });
+      label(ctx, "울림", fx(3600) + 4, top + 4, { size: LABEL_MIN, color: V.white, ls: 0.16 });
     }
 
     // the output, from the analyser: stems at the harmonics while voiced, else the whole curve
@@ -124,5 +124,5 @@ export function SpectrumView(props: { ring?: boolean }) {
       label(ctx, f0Text, x - 9, bot + 13, { size: LABEL_MIN, color: V.green, align: "right", ls: 0.12 });
     }
   });
-  return <canvas ref={ref} className="instrument-canvas" aria-label="Output spectrum: harmonics, the vocal tract's resonances and its formants" role="img" />;
+  return <canvas ref={ref} className="instrument-canvas" aria-label="소리 스펙트럼: 배음, 성도의 공명과 포먼트" role="img" />;
 }

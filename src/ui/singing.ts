@@ -14,10 +14,10 @@ import { g2p, zh } from "./speech.ts";
 import { hasHan, lyricsToSyllables, type DialectPreset, type Lang, type Syllable } from "../wasm/engine.ts";
 import { planSong, planNoteOn, planNoteOff, planMelisma } from "../wasm/engine.ts";
 import { EXHALE_LABEL } from "../wasm/engine.ts";
-import type { Gesture } from "../wasm/types.ts";
+import type { Gesture, SungNote } from "../wasm/types.ts";
 import { registerOf, type BodyMix } from "./body.ts";
 import type { BodyName } from "../worklet/protocol.ts";
-import { isLatin, TUNES } from "../song/tunes.ts";
+import { ARIRANG, isLatin, TUNES, type Tune } from "../song/tunes.ts";
 import { fitSong, la } from "../song/fit.ts";
 
 /** A note on the piano roll, on the voice clock (s); t1 is null while it is held. */
@@ -32,12 +32,10 @@ export interface RollNote {
 /** What the piano roll draws, read every frame (mutated in place: no re-render per note). */
 export const roll: { notes: RollNote[] } = { notes: [] };
 
-export const DEFAULT_LYRICS = "Hello there, I am a voice made of air.";
-/** the opening words in each language (choosing the other language swaps one for the other) */
-const DEFAULT_LYRICS_OF: Record<Lang, string> = { en: DEFAULT_LYRICS, tr: "Merhaba, ben havadan yapılmış bir sesim.", es: "Hola, soy una voz hecha de aire.", fi: "Hei, olen ilmasta tehty ääni." };
+export const DEFAULT_LYRICS = ARIRANG.lyrics;
 
 /** sung when the lyrics are empty */
-const AH: Syllable = { text: "ah", onset: [], nucleus: { ipa: "ɑ", stress: 1 }, coda: [], wordEnd: true, phraseEnd: false };
+const AH: Syllable = { text: "아", onset: [], nucleus: { ipa: "ɑ", stress: 1 }, coda: [], wordEnd: true, phraseEnd: false };
 
 interface SingState {
   lyrics: string;
@@ -56,6 +54,10 @@ interface SingState {
   tempo: number;
   /** semitones up or down from the tune's own key (after the body's octave) */
   key: number;
+  /** the computer's keys type Hangul to sing, instead of playing the piano */
+  typing: boolean;
+  /** the end of what was typed and sung so */
+  typed: string;
   /** the tune being sung, if any */
   playing: string | null;
   /** index in `syllables` of the one the tune is singing (−1: none, or the tune sings "la") */
@@ -73,11 +75,11 @@ interface SingState {
 const KEPT = "chimera-sing";
 
 /**
- * the last session's words and their language, tune, tempo and key (anything missing or odd: the
+ * the last session's words and their language, tune, tempo, key and way to play (anything missing or odd: the
  * defaults). Not in the plugin: the project keeps its words, and every instance shares this storage.
  */
-function kept(): { lyrics: string; lang: Lang; dialect: DialectPreset; tune: string; tempo: number; key: number } {
-  const d = { lyrics: DEFAULT_LYRICS, lang: "en" as Lang, dialect: "neutro" as DialectPreset, tune: TUNES[0].id, tempo: 1, key: 0 };
+function kept(): { lyrics: string; lang: Lang; dialect: DialectPreset; tune: string; tempo: number; key: number; typing: boolean } {
+  const d = { lyrics: DEFAULT_LYRICS, lang: "en" as Lang, dialect: "neutro" as DialectPreset, tune: ARIRANG.id, tempo: 1, key: 0, typing: true };
   if (inPlugin) return d;
   try {
     const k = JSON.parse(localStorage.getItem(KEPT) ?? "null") as Record<string, unknown> | null;
@@ -89,6 +91,7 @@ function kept(): { lyrics: string; lang: Lang; dialect: DialectPreset; tune: str
       tune: TUNES.some((t) => t.id === k.tune) ? (k.tune as string) : d.tune,
       tempo: typeof k.tempo === "number" && k.tempo >= 0.5 && k.tempo <= 1.5 ? k.tempo : d.tempo,
       key: typeof k.key === "number" && Math.abs(k.key) <= 12 ? Math.round(k.key) : d.key,
+      typing: typeof k.typing === "boolean" ? k.typing : d.typing,
     };
   } catch {
     return d; // no storage here (a private window): start fresh
@@ -112,6 +115,8 @@ export const useSing = create<SingState>((set, get) => ({
   tune: atLoad.tune,
   tempo: atLoad.tempo,
   key: atLoad.key,
+  typing: atLoad.typing,
+  typed: "",
   playing: null,
   at: -1,
   setLyrics: (text) => {
@@ -129,9 +134,7 @@ export const useSing = create<SingState>((set, get) => ({
     const s = get();
     if (lang === s.lang) return;
     stopDemo();
-    // the other language's opening words give way to this one's
-    const lyrics = s.lyrics === DEFAULT_LYRICS_OF[s.lang] ? DEFAULT_LYRICS_OF[lang] : s.lyrics;
-    set({ lang, lyrics, syllables: lyricsToSyllables(lyrics, lang, get().dialect), cursor: 0 });
+    set({ lang, syllables: lyricsToSyllables(s.lyrics, lang, s.dialect), cursor: 0 });
   },
   setDialect: (dialect) => {
     const s = get();
@@ -176,9 +179,9 @@ export const useSing = create<SingState>((set, get) => ({
 
 useSing.subscribe((s, p) => {
   if (inPlugin) return;
-  if (s.lyrics === p.lyrics && s.lang === p.lang && s.dialect === p.dialect && s.tune === p.tune && s.tempo === p.tempo && s.key === p.key) return;
+  if (s.lyrics === p.lyrics && s.lang === p.lang && s.dialect === p.dialect && s.tune === p.tune && s.tempo === p.tempo && s.key === p.key && s.typing === p.typing) return;
   try {
-    localStorage.setItem(KEPT, JSON.stringify({ lyrics: s.lyrics, lang: s.lang, dialect: s.dialect, tune: s.tune, tempo: s.tempo, key: s.key }));
+    localStorage.setItem(KEPT, JSON.stringify({ lyrics: s.lyrics, lang: s.lang, dialect: s.dialect, tune: s.tune, tempo: s.tempo, key: s.key, typing: s.typing }));
   } catch {
     // not kept: the session still works
   }
@@ -211,6 +214,8 @@ interface Sounding {
   syl: Syllable;
   tag: number;
   note: RollNote;
+  /** typed in Hangul (hangul.ts): its own keys end it, not the piano's */
+  typed?: boolean;
 }
 
 let sounding: Sounding | null = null;
@@ -267,8 +272,8 @@ function parentOf(syls: Syllable[], i: number): Syllable {
   return AH;
 }
 
-function startNote(syl: Syllable, midi: number, velocity: number, body: BodyMix, text: string): void {
-  const t = now();
+/** Send a syllable's onset and held vowel, out of the one sounding if any; the tag it got. */
+function attack(syl: Syllable, midi: number, velocity: number, body: BodyMix): number {
   const tag = nextTag;
   nextTag += 2;
   // earlier codas may finish, but their breath-out must not open the folds on this onset
@@ -278,12 +283,18 @@ function startNote(syl: Syllable, midi: number, velocity: number, body: BodyMix,
   if (from) {
     engine.release(from.tag);
     engine.release(from.tag + 1);
-    from.note.t1 = t;
   }
   const gs: Gesture[] = planNoteOn(syl, midi, { body, vibrato: useSing.getState().vibrato, tag, legatoFrom: from ? { syl: from.syl, midi: from.midi } : undefined });
   const breath = breathFor(velocity);
   for (const g of gs) if (g.targets.breath !== undefined) g.targets = { ...g.targets, breath: g.targets.breath * breath };
   engine.scheduleGestures(gs);
+  return tag;
+}
+
+function startNote(syl: Syllable, midi: number, velocity: number, body: BodyMix, text: string): void {
+  const t = now();
+  const tag = attack(syl, midi, velocity, body);
+  if (sounding) sounding.note.t1 = t;
   sounding = { midi, syl, tag, note: addNote(midi, t, text) };
 }
 
@@ -329,7 +340,7 @@ export function followPluginNote(note: number, sung: number, serial: number, clo
 }
 
 /** The voice clock started again (a new voice or a restore): the roll's times no longer mean anything. */
-export function clearPluginNotes(): void {
+export function clearRoll(): void {
   roll.notes = [];
   sounding = null;
   pluginNote = -1;
@@ -351,7 +362,7 @@ export function singNoteOn(midi: number, velocity: number, body: BodyMix): void 
 export function singNoteOff(midi: number, body: BodyMix): void {
   keys = keys.filter((k) => k !== midi);
   const s = sounding;
-  if (!s || s.midi !== midi) return;
+  if (!s || s.typed || s.midi !== midi) return;
   if (keys.length) {
     glide(keys[keys.length - 1], "~");
     return;
@@ -363,7 +374,12 @@ export function singNoteOff(midi: number, body: BodyMix): void {
   // a melisma comes next: this vowel carries on there, and the coda waits for the chain's end
   const st = useSing.getState();
   if (st.syllables[st.cursor]?.melisma) return;
-  const gs = planNoteOff(s.syl, midi, body);
+  sendCoda(s.syl, midi, body);
+}
+
+/** What ends a syllable whose vowel was just released. */
+function sendCoda(syl: Syllable, midi: number, body: BodyMix): void {
+  const gs = planNoteOff(syl, midi, body);
   if (!gs.length) return;
   const tag = nextTag;
   nextTag += 2;
@@ -371,6 +387,40 @@ export function singNoteOff(midi: number, body: BodyMix): void {
   tails.push(tag);
   if (tails.length > 8) tails.shift(); // long finished by now
   exhalesLive = true;
+}
+
+// ---- Hangul as it is typed (hangul.ts)
+
+/** A typed syllable, held until endTyped; out of the one sounding, if any. */
+export function singTyped(syl: Syllable, midi: number, body: BodyMix): void {
+  stopDemo();
+  startNote(syl, midi, 96, body, syl.text);
+  sounding!.typed = true;
+}
+
+/** The typed syllable sounding goes on as `syl`: 고 to 과, or 아 to the ㄴ of 안. */
+export function morphTyped(syl: Syllable, body: BodyMix): void {
+  const s = sounding;
+  if (!s?.typed) return;
+  s.tag = attack(syl, s.midi, 96, body);
+  s.syl = syl;
+  if (s.note.text !== "~") s.note.text = syl.text;
+}
+
+export function glideTyped(midi: number): void {
+  if (sounding?.typed && sounding.midi !== midi) glide(midi, "~");
+}
+
+/** The typed syllable ends, on `coda` if it has one (it is then written `text`). */
+export function endTyped(body: BodyMix, coda: Syllable["coda"], text?: string): void {
+  const s = sounding;
+  if (!s?.typed) return;
+  engine.release(s.tag);
+  engine.release(s.tag + 1);
+  s.note.t1 = now();
+  if (text && s.note.text !== "~") s.note.text = text;
+  sounding = null;
+  sendCoda({ ...s.syl, coda }, s.midi, body);
 }
 
 // ---- tunes
@@ -418,6 +468,18 @@ engine.onPlanned((m) => {
   d.times.forEach(([a, b], k) => addNote(d.midi[k], m.t0 + a, d.text[k], true, m.t0 + b - 0.02));
 });
 
+/** A demo song's own words on its notes: the next syllable to each note, or the last one held (`held`). */
+function asWritten(tune: Tune, own: Syllable[], shift: number): { notes: SungNote[]; from: number[] } {
+  let k = -1;
+  const from = tune.phrases.flat().map((_, i) => (tune.held?.includes(i) ? k : ++k) % own.length);
+  const notes = tune.phrases.flat().map(([midi, beats], i) => {
+    const s = own[from[i]];
+    const syl: Syllable = tune.held?.includes(i) ? { text: "~", onset: [], nucleus: s.nucleus, coda: [], melisma: true, wordEnd: s.wordEnd, phraseEnd: false } : s;
+    return { midi: midi + shift, beats, syl };
+  });
+  return { notes, from };
+}
+
 /**
  * Sing the lyrics to tune `id` (after `ready`, e.g. audio startup, resolves; unless stopped
  * meanwhile), at the chosen tempo and key; empty lyrics sing it on "la". Resolves whether it is
@@ -446,10 +508,7 @@ export async function playTune(id: string, body: BodyMix, ready?: () => Promise<
   // a demo song's own words, unedited: a syllable to each note as written (as `chimera render song`)
   const { notes, from } =
     tune.lyrics !== undefined && st.lyrics === tune.lyrics && own.length
-      ? {
-          notes: tune.phrases[0].map(([midi, beats], i) => ({ midi: midi + shift, beats, syl: own[i % own.length] })),
-          from: tune.phrases[0].map((_, i) => i % own.length),
-        }
+      ? asWritten(tune, own, shift)
       : fitSong(tune, words, shift);
   if (!notes.length) return false;
   const bpm = tune.bpm * st.tempo;
